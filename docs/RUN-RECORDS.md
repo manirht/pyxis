@@ -2,7 +2,7 @@
 
 Pyxis stores detailed execution records in the harness repository’s `runs/` directory by default. This location belongs to the harness, not to the target repository supplied with `--repo`. `/runs/` is ignored by Git. From now on, keep validation logs, screenshots, RCA reports, provider outputs, and detailed run artifacts here so they remain easy to find alongside the project.
 
-Start `rca serve` and open the [local dashboard](http://127.0.0.1:4317/) to browse recent investigations and their stage outputs. A run’s **Download report** action saves a readable Markdown copy. If a local `runs/START-HERE.md` exists, it indexes imported evidence. That index is not included in Git clones.
+Open the dashboard URL printed by `rca serve` to browse recent investigations and their stage outputs. A run’s **Download report** action saves a readable Markdown copy. If a local `runs/START-HERE.md` exists, it indexes imported evidence. That index is not included in Git clones.
 
 ## Folder layout
 
