@@ -336,7 +336,7 @@ test('a missing published artifact fails report downloads without replacing the 
   assert.equal(await readFile(cache, 'utf8'), saved)
 })
 
-test('a manifest cannot redirect artifact reads or report writes into another run', async t => {
+test('a misfiled manifest stays unavailable without blocking healthy runs at startup', async t => {
   const f = await makeFixture()
   t.after(f.cleanup)
   const root = join(f.root, 'runs')
@@ -347,21 +347,30 @@ test('a manifest cannot redirect artifact reads or report writes into another ru
   const second = await store.create({ ...input, issue: 'Another investigation' }, agents)
   for (const run of [first, second])
     await store.finish(run.id, { status: 'failed', stage: 'investigate', error: { message: run.id }, artifacts: [] })
+  const firstCache = join(root, first.id, 'REPORT.md')
+  const secondCache = join(root, second.id, 'REPORT.md')
+  const savedFirst = await readFile(firstCache, 'utf8')
+  const savedSecond = await readFile(secondCache, 'utf8')
+  const manifest = (await store.get(first.id))!
+  const misfiled = JSON.stringify({ ...manifest, id: second.id })
+  await writeFile(join(root, first.id, 'run.json'), misfiled)
   const service = await openService({ runsDir: root, deferStart: true })
   t.after(service.close)
+  assert.deepEqual((await service.list()).map(run => run.id), [second.id])
+  assert.equal((await service.get(second.id))?.id, second.id)
+  assert.equal(await store.get(first.id), null)
+  assert.equal(await store.report(first.id), null)
+  assert.deepEqual(await store.artifacts(first.id), {})
   const api = await startApi(service, 0)
   t.after(api.close)
-  const secondCache = join(root, second.id, 'REPORT.md')
-  const saved = await readFile(secondCache, 'utf8')
-  const manifest = (await store.get(first.id))!
-  await writeFile(join(root, first.id, 'run.json'), JSON.stringify({ ...manifest, id: second.id }))
-  await assert.rejects(store.get(first.id), /ID.*directory/i)
   for (const suffix of ['', '/artifacts', '/report']) {
     const response = await fetch(api.origin + '/runs/' + first.id + suffix, { headers: { Authorization: 'Bearer ' + api.accessToken } })
-    assert.equal(response.status, 500)
-    assert.deepEqual(await response.json(), { error: 'The local service could not complete the request.' })
+    assert.equal(response.status, 404)
+    assert.deepEqual(await response.json(), { error: 'Run not found.' })
   }
-  assert.equal(await readFile(secondCache, 'utf8'), saved)
+  assert.equal(await readFile(join(root, first.id, 'run.json'), 'utf8'), misfiled)
+  assert.equal(await readFile(firstCache, 'utf8'), savedFirst)
+  assert.equal(await readFile(secondCache, 'utf8'), savedSecond)
 })
 
 test('a paused report read does not block another run from publishing', async t => {

@@ -146,7 +146,10 @@ export class RunStore {
   async get(id: string) {
     if (!isRunId(id)) return null
     const run = await readJson<RunRecord>(join(this.directory(id), 'run.json'))
-    if (run && run.id !== id) throw new Error('Run record ID does not match its directory')
+    if (run && run.id !== id) {
+      console.error('Saved run ID does not match its directory', id)
+      return null
+    }
     return run
   }
 

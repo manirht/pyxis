@@ -1,13 +1,17 @@
 const $ = (id) => document.getElementById(id);
-const access = new URLSearchParams(location.hash.slice(1));
-let accessToken = access.get("access");
-try {
-  if (accessToken) sessionStorage.setItem("pyxis-access", accessToken);
-  else accessToken = sessionStorage.getItem("pyxis-access");
-} catch { /* The terminal link still works when browser storage is disabled. */ }
-if (access.has("access")) {
+let accessToken;
+function readAccessLink() {
+  const access = new URLSearchParams(location.hash.slice(1));
+  const supplied = access.has("access");
+  if (supplied) accessToken = access.get("access");
+  try {
+    if (supplied) sessionStorage.setItem("pyxis-access", accessToken || "");
+    else accessToken ||= sessionStorage.getItem("pyxis-access");
+  } catch { /* The terminal link still works when browser storage is disabled. */ }
+  if (!supplied) return false;
   const run = access.get("run");
   history.replaceState(null, "", location.pathname + location.search + (run ? "#" + encodeURIComponent(run) : ""));
+  return true;
 }
 const names = {
   codex: "Codex",
@@ -1029,7 +1033,14 @@ function refresh() {
 }
 $("refresh").addEventListener("click", refresh);
 $("retry").addEventListener("click", refresh);
-window.addEventListener("hashchange", () => selectRun(location.hash.slice(1)));
+window.addEventListener("hashchange", () => {
+  if (readAccessLink()) {
+    state.runs = [];
+    historyFingerprint = undefined;
+    loadHistory();
+  }
+  selectRun(location.hash.slice(1));
+});
 document.addEventListener("keydown", (event) => {
   if (
     event.key.toLowerCase() === "n" &&
@@ -1095,5 +1106,6 @@ $("create-form").addEventListener("submit", async (event) => {
   }
 });
 
+readAccessLink();
 if (location.hash) selectRun(location.hash.slice(1));
 loadHistory();
