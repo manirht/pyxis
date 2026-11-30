@@ -1,4 +1,14 @@
 const $ = (id) => document.getElementById(id);
+const access = new URLSearchParams(location.hash.slice(1));
+let accessToken = access.get("access");
+try {
+  if (accessToken) sessionStorage.setItem("pyxis-access", accessToken);
+  else accessToken = sessionStorage.getItem("pyxis-access");
+} catch { /* The terminal link still works when browser storage is disabled. */ }
+if (access.has("access")) {
+  const run = access.get("run");
+  history.replaceState(null, "", location.pathname + location.search + (run ? "#" + encodeURIComponent(run) : ""));
+}
 const names = {
   codex: "Codex",
   copilot: "GitHub Copilot",
@@ -117,6 +127,8 @@ function connection(connected) {
 }
 
 async function json(path, options = {}) {
+  options.headers = new Headers(options.headers);
+  if (accessToken) options.headers.set("Authorization", "Bearer " + accessToken);
   const response = await fetch(path, options);
   let value;
   try {
@@ -237,10 +249,10 @@ function list(parent, heading, values) {
   parent.append(block);
 }
 
-function evidence(parent, entries = []) {
+function evidence(parent, owner, entries = []) {
   for (const [index, item] of entries.entries()) {
     const detail = el("details", undefined, "evidence-item");
-    detail.dataset.key = `evidence:${item.commit}:${item.path}:${item.startLine}:${index}`;
+    detail.dataset.key = `evidence:${owner}:${item.commit}:${item.path}:${item.startLine}:${index}`;
     const summary = el("summary", item.path);
     summary.append(
       el(
@@ -345,7 +357,7 @@ function renderFindings(parent) {
       "source-note",
     ),
   );
-  evidence(source, proposal.evidence);
+  evidence(source, `proposals/v${version}.json`, proposal.evidence);
   const location = el("div", undefined, "file-location");
   location.append(
     el("p", "The complete local record"),
@@ -362,8 +374,8 @@ function renderFindings(parent) {
 }
 
 function showAttempts(parent) {
-  const attempts = Object.entries(state.artifacts).filter(([name]) =>
-    name.startsWith("attempts/"),
+  const attempts = Object.entries(state.artifacts).filter(([name, item]) =>
+    name.startsWith("attempts/") && item !== null,
   );
   if (!attempts.length) return;
   const block = el("section", undefined, "attempt-note");
@@ -426,7 +438,7 @@ function renderReviewers(parent) {
         el("p", "Independent investigation", "section-kicker"),
         el("p", report.hypothesis, "prose"),
       );
-      evidence(card, report.evidence);
+      evidence(card, `reports/${role}.json`, report.evidence);
       list(card, "Reported gaps", report.gaps);
     }
     const critique = state.artifacts[`critiques/${role}-on-${peer}.json`];
@@ -438,7 +450,7 @@ function renderReviewers(parent) {
       list(card, "Objections", critique.objections);
       if (!critique.objections?.length)
         card.append(el("p", "No objections recorded.", "source-note"));
-      evidence(card, critique.evidence);
+      evidence(card, `critiques/${role}-on-${peer}.json`, critique.evidence);
     }
     grid.append(card);
   }
@@ -763,7 +775,9 @@ async function refreshRun(id, signal) {
     if (fingerprint !== lastFingerprint) {
       const artifacts = await json(path + "/artifacts", { signal });
       if (signal.aborted) return;
-      renderRecord(record, artifacts);
+      renderRecord(record, Object.fromEntries(
+        Object.entries(artifacts).filter(([name]) => record.artifacts.includes(name)),
+      ));
       lastFingerprint = fingerprint;
     }
     if (signal.aborted) return;
@@ -819,7 +833,7 @@ function selectRun(id) {
   refreshRun(id, runController.signal);
 }
 
-async function loadHistory(initial = false) {
+async function loadHistory() {
   clearTimeout(historyTimer);
   historyController?.abort();
   historyController = new AbortController();
@@ -847,13 +861,12 @@ async function loadHistory(initial = false) {
     }
     connection(true);
     if ($("notice").dataset.source === "history") notice();
-    if (initial || (!state.record && !location.hash))
-      selectRun(location.hash.slice(1));
+    if (!state.record && !location.hash) selectRun("");
     if (!state.record && !state.runs.length && !location.hash) {
       $("empty-state").hidden = false;
       $("loading-panel").hidden = true;
     }
-    historyTimer = setTimeout(() => loadHistory(false), 5000);
+    historyTimer = setTimeout(loadHistory, 5000);
   } catch (error) {
     if (signal.aborted) return;
     connection(false);
@@ -862,7 +875,7 @@ async function loadHistory(initial = false) {
       "history",
     );
     $("loading-panel").hidden = true;
-    historyTimer = setTimeout(() => loadHistory(initial), 7000);
+    historyTimer = setTimeout(loadHistory, 7000);
   }
 }
 
@@ -896,6 +909,7 @@ async function download(kind) {
     if (kind === "report") {
       const response = await fetch(
         `/runs/${encodeURIComponent(record.id)}/report`,
+        { headers: { Authorization: "Bearer " + (accessToken || "") } },
       );
       if (!response.ok)
         throw new Error("The report could not be downloaded. Try again.");
@@ -1010,7 +1024,7 @@ $("new-run-dialog").addEventListener("cancel", (event) => {
 });
 function refresh() {
   historyFingerprint = undefined;
-  loadHistory(false);
+  loadHistory();
   if (state.record || location.hash) selectRun(location.hash.slice(1));
 }
 $("refresh").addEventListener("click", refresh);
@@ -1062,7 +1076,7 @@ $("create-form").addEventListener("submit", async (event) => {
     $("create-form").reset();
     state.tab = "findings";
     historyFingerprint = undefined;
-    loadHistory(false);
+    loadHistory();
     if (location.hash === "#" + result.runId) selectRun(result.runId);
     else location.hash = result.runId;
   } catch (error) {
@@ -1081,4 +1095,5 @@ $("create-form").addEventListener("submit", async (event) => {
   }
 });
 
-loadHistory(true);
+if (location.hash) selectRun(location.hash.slice(1));
+loadHistory();

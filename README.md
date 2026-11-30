@@ -6,7 +6,7 @@ The harness runs locally on Node.js and calls installed agent CLIs. Their config
 
 ## Browse your run workspace
 
-Start `rca serve` and open the [local dashboard](http://127.0.0.1:4317/). Browse recent investigations, follow each workflow stage, and read the accepted reports, peer critiques, proposals, ballots, and terminal result. Each run also has a downloadable Markdown report.
+Start `rca serve` and open the dashboard URL printed in the terminal. Browse recent investigations, follow each workflow stage, and read the accepted reports, peer critiques, proposals, ballots, and terminal result. Each run also has a downloadable Markdown report.
 
 The default workspace is this harness repository’s ignored `runs/` folder, even when the investigated repository is elsewhere. If a local `runs/START-HERE.md` exists, it indexes imported evidence. These ignored files are not included in Git clones. See [the run record guide](docs/RUN-RECORDS.md) for the file layout, privacy boundaries, and `RCA_RUNS_DIR` override.
 
@@ -21,9 +21,10 @@ rca serve
 Open a second terminal **in the repository containing the bug**. Describe a concrete input, the observed result, and the expected behavior. For example, in a project with a session-expiry bug:
 
 ```powershell
+$env:RCA_ACCESS_TOKEN = '<key after #access= in the service URL>'
 $run = rca run --repo . --issue "isExpired(61, 60000) returns false. A session expiring at 60 seconds should be expired at 61 seconds." | ConvertFrom-Json
 $url = "http://127.0.0.1:4317"
-Start-Process "$url/#$($run.runId)"
+Start-Process "$url/#access=$($env:RCA_ACCESS_TOKEN)&run=$($run.runId)"
 ```
 
 Once the service resolves the Git refs and queues the run, the CLI returns its ID. The dashboard follows that ID through investigation, critique, and voting. The default input is the checked-out commit (`HEAD`), so commit changes you want the reviewers to inspect. Use `--base <known-good-ref>` to include a comparison and `--head <ref>` to investigate another revision. Both refs resolve to commit IDs at submission.
@@ -72,11 +73,12 @@ Each role gets at most three attempts for a stage. Invalid model JSON, schema er
 Using the variables from the example above:
 
 ```powershell
+$headers = @{ Authorization = "Bearer $env:RCA_ACCESS_TOKEN" }
 do {
-    $state = Invoke-RestMethod "$url/runs/$($run.runId)"
+    $state = Invoke-RestMethod "$url/runs/$($run.runId)" -Headers $headers
     if ($state.status -in @('queued', 'running')) { Start-Sleep -Seconds 2 }
 } while ($state.status -in @('queued', 'running'))
-$artifacts = Invoke-RestMethod "$url/runs/$($run.runId)/artifacts"
+$artifacts = Invoke-RestMethod "$url/runs/$($run.runId)/artifacts" -Headers $headers
 $artifacts.'result.json' | ConvertTo-Json -Depth 12
 ```
 

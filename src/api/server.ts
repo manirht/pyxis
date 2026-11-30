@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isAbsolute } from 'node:path'
@@ -82,6 +83,8 @@ async function readSubmission(request: IncomingMessage): Promise<RunInput> {
 }
 
 export async function startApi(service: ApiService, port = 4317) {
+  const accessToken = randomBytes(32).toString('hex')
+  const expectedAuthorization = Buffer.from('Bearer ' + accessToken)
   const server = createServer({ requestTimeout: 30_000, headersTimeout: 15_000 }, async (request, response) => {
     response.setHeader('Cache-Control', 'no-store')
     response.setHeader('X-Content-Type-Options', 'nosniff')
@@ -98,6 +101,14 @@ export async function startApi(service: ApiService, port = 4317) {
         throw new HttpError(403, 'The request must originate from this local service.')
       }
       const path = request.url?.split('?')[0] ?? ''
+      const runRoute = /^\/runs\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,127})(\/(?:artifacts|report))?$/.exec(path)
+      if (path === '/runs' || runRoute) {
+        const authorization = Buffer.from(request.headers.authorization ?? '')
+        if (authorization.length !== expectedAuthorization.length || !timingSafeEqual(authorization, expectedAuthorization)) {
+          response.setHeader('WWW-Authenticate', 'Bearer')
+          throw new HttpError(401, 'Use the dashboard URL printed by rca serve, or set RCA_ACCESS_TOKEN for scripts.')
+        }
+      }
       const asset = assets.get(path)
       if (asset && request.method === 'GET') {
         const body = await readFile(new URL(asset[0]!, import.meta.url))
@@ -115,7 +126,6 @@ export async function startApi(service: ApiService, port = 4317) {
         json(response, 202, { runId: run.id, status: 'queued' })
         return
       }
-      const runRoute = /^\/runs\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,127})(\/(?:artifacts|report))?$/.exec(path)
       if (runRoute && request.method === 'GET') {
         const id = runRoute[1]!
         const record = await service.get(id)
@@ -160,6 +170,8 @@ export async function startApi(service: ApiService, port = 4317) {
   if (!address || typeof address === 'string') throw new Error('Unable to identify the local service address.')
   return {
     origin: 'http://127.0.0.1:' + address.port,
+    dashboardUrl: 'http://127.0.0.1:' + address.port + '/#access=' + accessToken,
+    accessToken,
     close: () => new Promise<void>((resolve, reject) => {
       server.close(error => error ? reject(error) : resolve())
       server.closeIdleConnections()

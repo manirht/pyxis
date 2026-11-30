@@ -65,7 +65,7 @@ test('running snapshots retain call audits without recording prompts while accep
   const finished = await terminal(service, run.id)
   assert.equal(finished.status, 'finalized')
   await assert.rejects(stat(join(runsDir, run.id, 'prompts')), { code: 'ENOENT' })
-  const report = await (await fetch(api.origin + '/runs/' + run.id + '/report')).text()
+  const report = await (await fetch(api.origin + '/runs/' + run.id + '/report', { headers: { Authorization: 'Bearer ' + api.accessToken } })).text()
   for (const text of ['HYPOTHESIS_A', 'HYPOTHESIS_B', 'GAP_A', 'GAP_B', 'ASSESSMENT_A', 'ASSESSMENT_B',
     'CAUSE', 'FINAL_EXPLANATION', 'FINAL_GAP', f.evidence.excerpt, f.head, f.base, finished.proposalDigests.v1!]) {
     assert.ok(report.includes(text), 'missing report content: ' + text)
@@ -91,12 +91,12 @@ test('running snapshots retain call audits without recording prompts while accep
   assert.equal((await service.list())[0]?.id, run.id)
   assert.equal(service.storageRoot, runsDir)
   assert.deepEqual(service.reviewers, finished.agents)
-  const history = await (await fetch(api.origin + '/runs')).json() as { reviewers: RunRecord['agents'] }
+  const history = await (await fetch(api.origin + '/runs', { headers: { Authorization: 'Bearer ' + api.accessToken } })).json() as { reviewers: RunRecord['agents'] }
   assert.deepEqual(history.reviewers, finished.agents)
   // The downloadable report is rebuilt from canonical records, rather than serving a stale cache.
   await writeFile(join(runsDir, run.id, 'REPORT.md'), 'STALE_CONTENT')
   assert.equal(await service.report(run.id), report)
-  assert.equal(await readFile(join(runsDir, run.id, 'REPORT.md'), 'utf8'), report)
+  assert.equal(await readFile(join(runsDir, run.id, 'REPORT.md'), 'utf8'), 'STALE_CONTENT')
 })
 
 test('rejected output stays private without recording retry prompts across terminal failure and restart', async t => {
@@ -259,7 +259,7 @@ test('failed derived report and audit writes do not reject committed state or hi
   t.after(service.close)
   const api = await startApi(service, 0)
   t.after(api.close)
-  const response = await fetch(api.origin + '/runs/' + run.id + '/report')
+  const response = await fetch(api.origin + '/runs/' + run.id + '/report', { headers: { Authorization: 'Bearer ' + api.accessToken } })
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('Content-Type'), 'text/markdown; charset=utf-8')
   const report = await response.text()
@@ -311,4 +311,85 @@ test('an audit failure while rejecting an answer does not hide its retry or prev
   assert.equal((await terminal(service, run.id)).status, 'finalized')
   assert.equal(rejections, 2)
   assert.ok((await service.artifacts(run.id))['attempts/investigate/B-1.json'])
+})
+
+
+test('a missing published artifact fails report downloads without replacing the saved report', async t => {
+  const f = await makeFixture()
+  t.after(f.cleanup)
+  const root = join(f.root, 'runs')
+  await mkdir(root)
+  const store = new RunStore(root)
+  const run = await store.create(await pinInput({ repo: f.repo, issue }), agents)
+  await store.finish(run.id, { status: 'failed', stage: 'investigate', error: { message: 'Saved failure' }, artifacts: [] })
+  const cache = join(root, run.id, 'REPORT.md')
+  const saved = await readFile(cache, 'utf8')
+  await rm(join(root, run.id, 'result.json'))
+  const service = await openService({ runsDir: root, deferStart: true })
+  t.after(service.close)
+  const api = await startApi(service, 0)
+  t.after(api.close)
+  const response = await fetch(api.origin + '/runs/' + run.id + '/report', { headers: { Authorization: 'Bearer ' + api.accessToken } })
+  assert.equal(response.status, 500)
+  assert.deepEqual(await response.json(), { error: 'The local service could not complete the request.' })
+  assert.deepEqual(await store.artifacts(run.id), { 'result.json': null })
+  assert.equal(await readFile(cache, 'utf8'), saved)
+})
+
+test('a manifest cannot redirect artifact reads or report writes into another run', async t => {
+  const f = await makeFixture()
+  t.after(f.cleanup)
+  const root = join(f.root, 'runs')
+  await mkdir(root)
+  const store = new RunStore(root)
+  const input = await pinInput({ repo: f.repo, issue })
+  const first = await store.create(input, agents)
+  const second = await store.create({ ...input, issue: 'Another investigation' }, agents)
+  for (const run of [first, second])
+    await store.finish(run.id, { status: 'failed', stage: 'investigate', error: { message: run.id }, artifacts: [] })
+  const service = await openService({ runsDir: root, deferStart: true })
+  t.after(service.close)
+  const api = await startApi(service, 0)
+  t.after(api.close)
+  const secondCache = join(root, second.id, 'REPORT.md')
+  const saved = await readFile(secondCache, 'utf8')
+  const manifest = (await store.get(first.id))!
+  await writeFile(join(root, first.id, 'run.json'), JSON.stringify({ ...manifest, id: second.id }))
+  await assert.rejects(store.get(first.id), /ID.*directory/i)
+  for (const suffix of ['', '/artifacts', '/report']) {
+    const response = await fetch(api.origin + '/runs/' + first.id + suffix, { headers: { Authorization: 'Bearer ' + api.accessToken } })
+    assert.equal(response.status, 500)
+    assert.deepEqual(await response.json(), { error: 'The local service could not complete the request.' })
+  }
+  assert.equal(await readFile(secondCache, 'utf8'), saved)
+})
+
+test('a paused report read does not block another run from publishing', async t => {
+  const f = await makeFixture()
+  t.after(f.cleanup)
+  const root = join(f.root, 'runs')
+  await mkdir(root)
+  const store = new RunStore(root)
+  const input = await pinInput({ repo: f.repo, issue })
+  const first = await store.create(input, agents)
+  const second = await store.create(input, agents)
+  await store.change(second.id, run => { run.status = 'running' })
+  let entered!: () => void, release!: () => void
+  const started = new Promise<void>(resolve => { entered = resolve })
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const get = store.get.bind(store)
+  t.mock.method(store, 'get', async (id: string) => {
+    if (id === first.id) { entered(); await gate }
+    return get(id)
+  })
+  const report = store.report(first.id)
+  await started
+  try {
+    await Promise.race([
+      store.publish(second.id, 'reports/A.json', { hypothesis: 'Accepted while reading', evidence: [], gaps: [] }),
+      delay(1500).then(() => { throw new Error('Report read blocked the writer queue') }),
+    ])
+  } finally { release() }
+  assert.ok((await report)?.includes(first.id))
+  assert.ok((await store.artifacts(second.id))['reports/A.json'])
 })

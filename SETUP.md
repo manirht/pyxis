@@ -35,13 +35,16 @@ Copilot events are parsed incrementally. The independent limits are 32 MiB of to
 
 ## Start and use the service
 
-In the first terminal, run `rca serve`. In a second terminal, change directory to the local Git repository you want to investigate, then run:
+In the first terminal, run `rca serve` and open its printed dashboard URL. In a second terminal, change directory to the local Git repository you want to investigate, then run:
 
 ```powershell
+$env:RCA_ACCESS_TOKEN = '<key after #access= in the service URL>'
 rca run --repo . --issue "Describe the observed behavior and what you expected."
 ```
 
-Open the [local dashboard](http://127.0.0.1:4317/) to browse recent investigations or open the returned run ID. Download a run’s Markdown report from its detail view. See the [README](README.md) for the diagram, Git comparison options, and a complete scripted example. If you skipped `npm link`, run `npm run rca -- serve` from the harness directory and submit with `npm run rca -- run --repo <absolute-target-path> --issue "…"` from that same harness directory.
+On macOS/Linux, set the key with `export RCA_ACCESS_TOKEN='<service-access-key>'` instead. The key changes each time the service starts; see [API access](docs/RUN-RECORDS.md#api-access).
+
+Use the authenticated dashboard to browse recent investigations or look up the returned run ID. Download a run’s Markdown report from its detail view. See the [README](README.md) for the diagram, Git comparison options, and a complete scripted example. If you skipped `npm link`, run `npm run rca -- serve` from the harness directory and submit with `npm run rca -- run --repo <absolute-target-path> --issue "…"` from that same harness directory.
 
 Stop the service with Ctrl+C. Let active investigations finish before restarting to apply a configuration change. If port 4317 is occupied, use the same `--port` on both `serve` and `run`, and open the dashboard on that port.
 

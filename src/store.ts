@@ -143,9 +143,11 @@ export class RunStore {
     return run
   }
 
-  get(id: string) {
-    if (!isRunId(id)) return Promise.resolve(null)
-    return readJson<RunRecord>(join(this.directory(id), 'run.json'))
+  async get(id: string) {
+    if (!isRunId(id)) return null
+    const run = await readJson<RunRecord>(join(this.directory(id), 'run.json'))
+    if (run && run.id !== id) throw new Error('Run record ID does not match its directory')
+    return run
   }
 
   async ids() { return (await readdir(this.root, { withFileTypes: true })).filter(e => e.isDirectory() && isRunId(e.name)).map(e => e.name) }
@@ -155,7 +157,7 @@ export class RunStore {
     for (const id of await this.ids()) {
       try {
         const run = await this.get(id)
-        if (run && run.id === id && typeof run.createdAt === 'string') records.push(run)
+        if (run && typeof run.createdAt === 'string') records.push(run)
       } catch { console.error('Saved run could not be listed', id) }
     }
     return records.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).slice(0, 100)
@@ -200,18 +202,21 @@ export class RunStore {
     } catch { console.error('Run audit append failed for', id) }
   }
 
-  private async writeReport(run: RunRecord) {
-    const report = renderRunReport(run, await this.readArtifacts(run))
-    await atomicWrite(join(this.directory(run.id), 'REPORT.md'), report)
-      .catch(() => console.error('Run report save failed for', run.id))
-    return report
+  private async renderReport(run: RunRecord) {
+    const artifacts = await this.readArtifacts(run)
+    if (Object.values(artifacts).some(value => value === null)) throw new Error('Published artifact unavailable')
+    return renderRunReport(run, artifacts)
   }
 
-  report(id: string): Promise<string | null> {
-    return this.serialized(async () => {
-      const run = await this.get(id)
-      return run ? this.writeReport(run) : null
-    })
+  private async writeReport(run: RunRecord) {
+    const report = await this.renderReport(run)
+    await atomicWrite(join(this.directory(run.id), 'REPORT.md'), report)
+      .catch(() => console.error('Run report save failed for', run.id))
+  }
+
+  async report(id: string): Promise<string | null> {
+    const run = await this.get(id)
+    return run ? this.renderReport(run) : null
   }
 
   startCall(id: string, details: { stage: string, action: string, role: Role, attempt: number }): Promise<CallAudit> {

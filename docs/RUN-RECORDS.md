@@ -25,7 +25,7 @@ runs/                              # ignored; local and potentially sensitive
   archive/<date>/                 # original imported evidence snapshots
 ```
 
-Each stage publishes only the files it reaches. Failed runs can retain useful reports or proposals without votes. Older imported runs do not gain events that were never recorded. `REPORT.md` is a generated reading view; the accepted JSON artifacts and proposal bytes remain the authoritative evidence. The report is refreshed after terminal state or cleanup changes and on explicit download, rather than after every active-stage mutation. Terminal history is not rewritten at startup. Report saves and event appends are best effort: failures log a warning without rejecting an already saved run transition. Downloads still return the rendered report if saving its local copy fails. Unreadable or corrupt canonical records can fail that report request; they are never replaced by stale report content.
+Each stage publishes only the files it reaches. Failed runs can retain useful reports or proposals without votes. Older imported runs do not gain events that were never recorded. `REPORT.md` is a generated reading view; the accepted JSON artifacts and proposal bytes remain the authoritative evidence. The local report is refreshed after terminal state or cleanup changes. Downloads render a fresh, read-only snapshot without joining the writer queue or updating that cache. Terminal history is not rewritten at startup. Report saves and event appends are best effort: failures log a warning without rejecting an already saved run transition. Missing manifest-listed artifacts, unreadable files, or corrupt canonical records fail the report request; they are never replaced by stale report content. The artifacts endpoint retains null entries for missing files.
 
 `run.json` identifies the actual role bindings. A and B are workflow roles; consult their `adapter` and `model` fields instead of assuming which provider filled a role. A null model records that the provider’s default was requested; it does not establish the exact model ID used.
 
@@ -43,6 +43,8 @@ The accepted history follows this sequence:
 These records capture accepted structured model outputs. They do not expose or reconstruct the providers’ hidden internal reasoning. `events.jsonl` records orchestration facts such as lifecycle transitions and provider-call starts/finishes; it is not a full native CLI transcript. Workflow prompts are not recorded. Routine run storage does not collect native CLI stderr, credentials, or private provider session dumps.
 
 ## API access
+
+All `/runs` requests require `Authorization: Bearer <service-access-key>`, including submissions, history, individual records, artifacts, and reports. Loopback alone does not identify the service owner. Each service start generates a new random key in memory and prints it in the dashboard URL fragment; it is not included in public assets or run records. Keep that URL private. The dashboard removes the key from the URL and keeps it in tab session storage, while CLI submissions read `RCA_ACCESS_TOKEN`. Reopen the printed URL after a restart or in a new browser session.
 
 | Request | Response |
 | --- | --- |
