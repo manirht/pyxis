@@ -5,3 +5,9 @@ Start with the [README](README.md) for the workflow diagram, request lifecycle, 
 - Distinguish the **harness repository** (this project) from the **target repository** supplied by an RCA user. The harness stores run data under its own `runs/` directory by default.
 - For workflow changes, trace [the runner](src/workflow/rca.ts), [stage outputs](src/workflow/outputs.ts), and [their regression tests](tests/workflow.test.ts). For provider changes, start at [the registry](src/adapters/index.ts).
 - Use `npm run check` and `npm test` for routine verification. The live tests invoke real provider accounts and can consume quota.
+
+## Agent skills and local learnings
+
+Use the repo skills under `.agents/skills/`: `author` for implementation, `pr-review` for reviews, and `ponytail` for the smallest complete change. Each starts at `SKILL.md` in its folder.
+
+Read `learning.md` when present and record concise, verified repo lessons there. Keep `learning.md` and `.agents/skills/learning/` local and ignored; never commit or push them, including when another agent creates them. Exclude credentials, prompts, and private run content.
