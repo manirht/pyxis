@@ -110,13 +110,13 @@ async function runScenario(t: TestContext, scenario: Scenario) {
     const api = await startApi(service, 0)
     t.after(api.close)
     const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
-    const submitted = await exec(process.execPath, [cli, 'run', '--repo', '.', '--issue', issue, '--port', new URL(api.origin).port], { cwd: fixture.repo })
+    const submitted = await exec(process.execPath, [cli, 'run', '--repo', '.', '--issue', issue, '--port', new URL(api.origin).port], { cwd: fixture.repo, env: { ...process.env, RCA_ACCESS_TOKEN: api.accessToken } })
     const receipt = JSON.parse(submitted.stdout)
     assert.equal(receipt.status, 'queued')
     id = receipt.runId
     const run = await waitForTerminal(service, id)
-    assert.deepEqual(await (await fetch(api.origin + '/runs/' + id)).json(), run)
-    assert.deepEqual(await (await fetch(api.origin + '/runs/' + id + '/artifacts')).json(), await service.artifacts(id))
+    assert.deepEqual(await (await fetch(api.origin + '/runs/' + id, { headers: { Authorization: 'Bearer ' + api.accessToken } })).json(), run)
+    assert.deepEqual(await (await fetch(api.origin + '/runs/' + id + '/artifacts', { headers: { Authorization: 'Bearer ' + api.accessToken } })).json(), await service.artifacts(id))
   } else {
     id = (await service.submit({ repo: fixture.repo, issue, base: fixture.base })).id
   }
