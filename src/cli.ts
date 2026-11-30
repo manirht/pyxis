@@ -11,14 +11,15 @@ const usage = `RCA harness
 
 Start the service once. Submit an issue from any local repository or script.
 The default head is HEAD. Supply a base to compare against a known-good revision.
-Submission prints JSON containing the runId. Open the local dashboard at
-http://127.0.0.1:4317/#<runId> or poll GET /runs/<runId>.
+Submission prints JSON containing the runId. Open the dashboard URL printed by
+rca serve. For CLI/scripts, set RCA_ACCESS_TOKEN to the key after #access=.
 
 To use GitHub Copilot CLI, set roles.A or roles.B to "copilot" in
 rca.config.json before starting the service.
 
 Service settings
   RCA_PORT              Local HTTP port, default 4317
+  RCA_ACCESS_TOKEN      Per-service access key for CLI submissions and API reads
   RCA_RUNS_DIR          Directory for durable run records
   RCA_TEMP_ROOT         Directory for temporary checkouts
   RCA_STAGE_TIMEOUT_MS  Deadline per agent stage in milliseconds
@@ -52,7 +53,7 @@ async function serve(args: string[]) {
   try {
     const api = await startApi(service, port)
     service.start()
-    process.stderr.write('RCA harness listening at ' + api.origin + '\n')
+    process.stderr.write('RCA harness listening at ' + api.dashboardUrl + '\n')
     await new Promise<void>(resolveStop => {
       const stop = () => {
         process.off('SIGTERM', stop)
@@ -88,7 +89,7 @@ async function submit(args: string[]) {
   try {
     response = await fetch(origin + '/runs', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (process.env.RCA_ACCESS_TOKEN ?? '') },
       body: JSON.stringify(request),
       signal: AbortSignal.timeout(45_000),
     })
