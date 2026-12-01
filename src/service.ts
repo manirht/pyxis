@@ -63,7 +63,7 @@ export async function openService(options: ServiceOptions = {}) {
     })()
       .catch(async error => {
         // Covers a crash window between publishing result.json and updating run.json.
-        const current = await store.reconcile(run.id)
+        const current = await store.reconcile(await store.get(run.id))
         if (current?.status === 'running' || current?.status === 'queued') {
           await store.finish(run.id, { status: 'failed', stage: current.stage, error: { message: messageOf(error) }, artifacts: current.artifacts })
         }
@@ -74,17 +74,18 @@ export async function openService(options: ServiceOptions = {}) {
 
   try {
     for (const id of await store.ids()) {
-      // One unreadable saved run must not keep every other run offline.
-      try {
-        const run = await store.reconcile(id)
-        if (!run) continue
-        if (run.status === 'running') {
-          await store.finish(id, { status: 'failed', stage: run.stage,
-            error: { message: 'Service interrupted during ' + run.stage }, artifacts: run.artifacts })
-        }
-        if (run.cleanupPending) await cleanWorkspace(store, run, tempRoot)
-        if (run.status === 'queued') queue.push(run)
-      } catch (e) { console.error('Saved run skipped at startup', id, messageOf(e)) }
+      const saved = await store.get(id).catch(() => {
+        console.error('Saved run manifest could not be read at startup', id)
+        return null
+      })
+      const run = await store.reconcile(saved)
+      if (!run) continue
+      if (run.status === 'running') {
+        await store.finish(id, { status: 'failed', stage: run.stage,
+          error: { message: 'Service interrupted during ' + run.stage }, artifacts: run.artifacts })
+      }
+      if (run.cleanupPending) await cleanWorkspace(store, run, tempRoot)
+      if (run.status === 'queued') queue.push(run)
     }
     queue.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     kick()

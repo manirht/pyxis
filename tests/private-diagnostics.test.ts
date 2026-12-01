@@ -40,7 +40,7 @@ test('Windows policy skips new raw content while preserving and excluding legacy
   await writeFile(legacy, saved)
   const response = { toJSON() { throw new Error('Raw rejected content was serialized') } }
   await s.store.recordRejection(s.run.id, name, metadata, response)
-  await s.store.reconcile(s.run.id)
+  await s.store.reconcile(await s.store.get(s.run.id))
   assert.deepEqual(await s.store.artifacts(s.run.id), { [name]: metadata })
   await assert.rejects(stat(join(s.diagnostics, 'investigate/B-1.json')), { code: 'ENOENT' })
   assert.equal(await readFile(legacy, 'utf8'), saved)

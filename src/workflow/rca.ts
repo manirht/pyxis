@@ -152,7 +152,7 @@ export async function executeRun(store: RunStore, run: RunRecord, adapters: Adap
     const error: RunError = { message: messageOf(e) }
     if (e instanceof RoleFailure) error.role = e.role
     // An artifact rename can succeed even when publication of its manifest fails.
-    const current = await store.reconcile(id)
+    const current = await store.reconcile(await store.get(id))
     if (current?.status === 'running' || current?.status === 'queued')
       await store.finish(id, { status: 'failed', stage, error, artifacts: current.artifacts })
   } finally {
