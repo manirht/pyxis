@@ -9,3 +9,9 @@ Start with the [README](README.md) for the workflow diagram, request lifecycle, 
 
 - Keep future validation logs, screenshots, RCA reports, provider outputs, and other detailed execution artifacts under this repository’s ignored `/runs/` folder. Use `runs/validation/<date>-<purpose>/` for supplementary checks and `runs/archive/` for imported evidence. Do not force-add run data to Git. See [the run record guide](docs/RUN-RECORDS.md); when present locally, `runs/START-HERE.md` indexes the imported history.
 - Preserve immutable JSON artifacts and proposal bytes/digests. Read role/provider/model bindings from `run.json`; a null model means the provider default was requested. Do not persist workflow prompts. Legacy private prompts and rejected diagnostics must stay out of the artifacts API and generated reports. Omit new raw diagnostics on Windows; POSIX file modes do not enforce private Windows ACLs. Do not capture credentials or native private CLI dumps, or claim to capture hidden model reasoning.
+
+## Agent skills and local learnings
+
+Use the repo skills under `.agents/skills/`: `author` for implementation, `pr-review` for reviews, and `ponytail` for the smallest complete change. Each starts at `SKILL.md` in its folder.
+
+Read `learning.md` when present and record concise, verified repo lessons there. Keep `learning.md` and `.agents/skills/learning/` local and ignored; never commit or push them, including when another agent creates them. Exclude credentials, prompts, and private run content.

@@ -1,2 +1,6 @@
 node_modules/
 /runs/
+
+# Local agent learnings
+/learning.md
+/.agents/skills/learning/
