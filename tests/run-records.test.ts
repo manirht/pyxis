@@ -373,6 +373,46 @@ test('a misfiled manifest stays unavailable without blocking healthy runs at sta
   assert.equal(await readFile(secondCache, 'utf8'), savedSecond)
 })
 
+test('a malformed manifest is skipped without blocking healthy runs at startup', async t => {
+  const f = await makeFixture()
+  t.after(f.cleanup)
+  const root = join(f.root, 'runs')
+  await mkdir(root)
+  const store = new RunStore(root)
+  const input = await pinInput({ repo: f.repo, issue })
+  const healthy = await store.create(input, agents)
+  const broken = await store.create({ ...input, issue: 'Another investigation' }, agents)
+  for (const run of [healthy, broken])
+    await store.finish(run.id, { status: 'failed', stage: 'investigate', error: { message: run.id }, artifacts: [] })
+  const manifest = 'PRIVATE_ISSUE_TEXT'
+  await writeFile(join(root, broken.id, 'run.json'), manifest)
+  const warning = t.mock.method(console, 'error', () => {})
+  const service = await openService({ runsDir: root, deferStart: true })
+  t.after(service.close)
+  assert.deepEqual(warning.mock.calls.map(call => call.arguments), [
+    ['Saved run manifest could not be read at startup', broken.id],
+  ])
+  assert.deepEqual((await service.list()).map(run => run.id), [healthy.id])
+  await assert.rejects(service.get(broken.id), SyntaxError)
+  assert.equal(await readFile(join(root, broken.id, 'run.json'), 'utf8'), manifest)
+})
+
+test('startup fails when it cannot save an interrupted run result', async t => {
+  const f = await makeFixture()
+  t.after(f.cleanup)
+  const root = join(f.root, 'runs')
+  await mkdir(root)
+  const store = new RunStore(root)
+  const run = await store.create(await pinInput({ repo: f.repo, issue }), agents)
+  await store.change(run.id, saved => { saved.status = 'running'; saved.stage = 'investigate' })
+  const writeError = new Error('Could not save interrupted result')
+  t.mock.method(RunStore.prototype, 'finish', async () => { throw writeError })
+  await assert.rejects(async () => {
+    const service = await openService({ runsDir: root, deferStart: true })
+    await service.close()
+  }, writeError)
+})
+
 test('a paused report read does not block another run from publishing', async t => {
   const f = await makeFixture()
   t.after(f.cleanup)

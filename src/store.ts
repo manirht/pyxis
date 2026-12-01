@@ -302,12 +302,11 @@ export class RunStore {
     if (result.status === 'failed') { run.error = result.error; run.stage = result.stage }
   }
 
-  async reconcile(id: string) {
-    const run = await this.get(id)
+  async reconcile(run: RunRecord | null) {
     if (!run) return run
     if (run.status !== 'running' && run.status !== 'queued') return run
-    return this.change(id, async fresh => {
-      const directory = this.directory(id)
+    return this.change(run.id, async fresh => {
+      const directory = this.directory(run.id)
       fresh.artifacts = []
       for (const name of knownArtifacts) {
         const artifact = await readJson(join(directory, name))
