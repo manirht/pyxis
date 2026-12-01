@@ -18,15 +18,15 @@ try {
     try {
       const port = new URL(api.origin).port
       const output = await exec(process.execPath, [cli, 'run', '--port', port, '--repo', '.', '--issue', issue],
-        { cwd: fixture.repo, windowsHide: true })
+        { cwd: fixture.repo, windowsHide: true, env: { ...process.env, RCA_ACCESS_TOKEN: api.accessToken } })
       const { runId } = JSON.parse(output.stdout)
       console.log('Live run', runId)
       let lastStage = ''
       while (true) {
-        const run: RunRecord = await (await fetch(api.origin + '/runs/' + runId)).json()
+        const run: RunRecord = await (await fetch(api.origin + '/runs/' + runId, { headers: { Authorization: 'Bearer ' + api.accessToken } })).json()
         if (run.stage !== lastStage) { lastStage = run.stage; console.log('Stage', run.stage) }
         if (!['queued', 'running'].includes(run.status) && !run.cleanupPending) {
-          const artifacts = await (await fetch(api.origin + '/runs/' + runId + '/artifacts')).json()
+          const artifacts = await (await fetch(api.origin + '/runs/' + runId + '/artifacts', { headers: { Authorization: 'Bearer ' + api.accessToken } })).json()
           const result: Result = artifacts['result.json']
           assert.equal(result.status, 'finalized', JSON.stringify(result))
           assert.ok(result.proposal.evidence.some(e => e.commit === fixture.head && e.path === file && e.startLine <= 2 && e.endLine >= 2))
