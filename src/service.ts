@@ -74,14 +74,17 @@ export async function openService(options: ServiceOptions = {}) {
 
   try {
     for (const id of await store.ids()) {
-      const run = await store.reconcile(id)
-      if (!run) continue
-      if (run.status === 'running') {
-        await store.finish(id, { status: 'failed', stage: run.stage,
-          error: { message: 'Service interrupted during ' + run.stage }, artifacts: run.artifacts })
-      }
-      if (run.cleanupPending) await cleanWorkspace(store, run, tempRoot)
-      if (run.status === 'queued') queue.push(run)
+      // One unreadable saved run must not keep every other run offline.
+      try {
+        const run = await store.reconcile(id)
+        if (!run) continue
+        if (run.status === 'running') {
+          await store.finish(id, { status: 'failed', stage: run.stage,
+            error: { message: 'Service interrupted during ' + run.stage }, artifacts: run.artifacts })
+        }
+        if (run.cleanupPending) await cleanWorkspace(store, run, tempRoot)
+        if (run.status === 'queued') queue.push(run)
+      } catch (e) { console.error('Saved run skipped at startup', id, messageOf(e)) }
     }
     queue.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     kick()

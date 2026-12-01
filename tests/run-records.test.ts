@@ -373,6 +373,24 @@ test('a misfiled manifest stays unavailable without blocking healthy runs at sta
   assert.equal(await readFile(secondCache, 'utf8'), savedSecond)
 })
 
+test('a malformed manifest is skipped without blocking healthy runs at startup', async t => {
+  const f = await makeFixture()
+  t.after(f.cleanup)
+  const root = join(f.root, 'runs')
+  await mkdir(root)
+  const store = new RunStore(root)
+  const input = await pinInput({ repo: f.repo, issue })
+  const healthy = await store.create(input, agents)
+  const broken = await store.create({ ...input, issue: 'Another investigation' }, agents)
+  for (const run of [healthy, broken])
+    await store.finish(run.id, { status: 'failed', stage: 'investigate', error: { message: run.id }, artifacts: [] })
+  await writeFile(join(root, broken.id, 'run.json'), '{ truncated')
+  const service = await openService({ runsDir: root, deferStart: true })
+  t.after(service.close)
+  assert.deepEqual((await service.list()).map(run => run.id), [healthy.id])
+  assert.equal(await readFile(join(root, broken.id, 'run.json'), 'utf8'), '{ truncated')
+})
+
 test('a paused report read does not block another run from publishing', async t => {
   const f = await makeFixture()
   t.after(f.cleanup)
